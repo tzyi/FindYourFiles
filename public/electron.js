@@ -123,6 +123,53 @@ ipcMain.handle('open-file-location', async (event, filePath) => {
   }
 });
 
+// 遞迴搜尋函數
+function searchRecursively(dirPath, searchPattern, results = [], maxDepth = 10, currentDepth = 0) {
+  if (currentDepth > maxDepth) {
+    return results;
+  }
+
+  try {
+    const items = fs.readdirSync(dirPath);
+    const searchLower = searchPattern.toLowerCase();
+
+    for (const item of items) {
+      const itemPath = path.join(dirPath, item);
+      const itemLower = item.toLowerCase();
+
+      try {
+        const itemStats = fs.statSync(itemPath);
+        
+        // 檢查是否符合搜尋條件
+        if (itemLower.includes(searchLower)) {
+          results.push({
+            name: item,
+            fullPath: path.resolve(itemPath),
+            isDirectory: itemStats.isDirectory(),
+            isFile: itemStats.isFile(),
+            size: itemStats.size,
+            modifiedTime: itemStats.mtime,
+            parentPath: dirPath
+          });
+        }
+
+        // 如果是資料夾，遞迴搜尋
+        if (itemStats.isDirectory()) {
+          searchRecursively(itemPath, searchPattern, results, maxDepth, currentDepth + 1);
+        }
+      } catch (statError) {
+        // 如果無法讀取檔案狀態或權限不足，跳過此項目
+        continue;
+      }
+    }
+  } catch (readError) {
+    // 如果無法讀取目錄，跳過
+    return results;
+  }
+
+  return results;
+}
+
 ipcMain.handle('fuzzy-search', async (event, folderPath, searchPattern) => {
   try {
     if (!fs.existsSync(folderPath)) {
@@ -134,32 +181,7 @@ ipcMain.handle('fuzzy-search', async (event, folderPath, searchPattern) => {
       return { success: false, error: '指定的路徑不是資料夾', results: [] };
     }
 
-    const results = [];
-    const items = fs.readdirSync(folderPath);
-    const searchLower = searchPattern.toLowerCase();
-
-    for (const item of items) {
-      const itemPath = path.join(folderPath, item);
-      const itemLower = item.toLowerCase();
-      
-      // 模糊匹配：檢查檔名是否包含搜尋字串
-      if (itemLower.includes(searchLower)) {
-        try {
-          const itemStats = fs.statSync(itemPath);
-          results.push({
-            name: item,
-            fullPath: path.resolve(itemPath),
-            isDirectory: itemStats.isDirectory(),
-            isFile: itemStats.isFile(),
-            size: itemStats.size,
-            modifiedTime: itemStats.mtime
-          });
-        } catch (statError) {
-          // 如果無法讀取檔案狀態，跳過此項目
-          continue;
-        }
-      }
-    }
+    const results = searchRecursively(folderPath, searchPattern);
 
     // 按照類型和名稱排序：資料夾在前，然後是檔案，都按名稱排序
     results.sort((a, b) => {
