@@ -122,3 +122,54 @@ ipcMain.handle('open-file-location', async (event, filePath) => {
     return { success: false, error: error.message };
   }
 });
+
+ipcMain.handle('fuzzy-search', async (event, folderPath, searchPattern) => {
+  try {
+    if (!fs.existsSync(folderPath)) {
+      return { success: false, error: '指定的資料夾不存在', results: [] };
+    }
+
+    const stats = fs.statSync(folderPath);
+    if (!stats.isDirectory()) {
+      return { success: false, error: '指定的路徑不是資料夾', results: [] };
+    }
+
+    const results = [];
+    const items = fs.readdirSync(folderPath);
+    const searchLower = searchPattern.toLowerCase();
+
+    for (const item of items) {
+      const itemPath = path.join(folderPath, item);
+      const itemLower = item.toLowerCase();
+      
+      // 模糊匹配：檢查檔名是否包含搜尋字串
+      if (itemLower.includes(searchLower)) {
+        try {
+          const itemStats = fs.statSync(itemPath);
+          results.push({
+            name: item,
+            fullPath: path.resolve(itemPath),
+            isDirectory: itemStats.isDirectory(),
+            isFile: itemStats.isFile(),
+            size: itemStats.size,
+            modifiedTime: itemStats.mtime
+          });
+        } catch (statError) {
+          // 如果無法讀取檔案狀態，跳過此項目
+          continue;
+        }
+      }
+    }
+
+    // 按照類型和名稱排序：資料夾在前，然後是檔案，都按名稱排序
+    results.sort((a, b) => {
+      if (a.isDirectory && !b.isDirectory) return -1;
+      if (!a.isDirectory && b.isDirectory) return 1;
+      return a.name.localeCompare(b.name);
+    });
+
+    return { success: true, results, totalFound: results.length };
+  } catch (error) {
+    return { success: false, error: error.message, results: [] };
+  }
+});

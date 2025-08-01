@@ -4,7 +4,7 @@ import './index.css';
 function App() {
   const [folderPath, setFolderPath] = useState('');
   const [searchTarget, setSearchTarget] = useState('');
-  const [searchResult, setSearchResult] = useState(null);
+  const [searchResults, setSearchResults] = useState(null);
   const [isSearching, setIsSearching] = useState(false);
 
   const handleSearch = async () => {
@@ -14,31 +14,25 @@ function App() {
     }
 
     setIsSearching(true);
-    setSearchResult(null);
+    setSearchResults(null);
 
     try {
-      const targetPath = folderPath.endsWith('\\') || folderPath.endsWith('/') 
-        ? folderPath + searchTarget 
-        : folderPath + '\\' + searchTarget;
-
-      const result = await window.electronAPI.checkFileExists(targetPath);
-      setSearchResult(result);
+      const result = await window.electronAPI.fuzzySearch(folderPath.trim(), searchTarget.trim());
+      setSearchResults(result);
     } catch (error) {
       console.error('搜尋失敗:', error);
-      setSearchResult({ exists: false, error: '搜尋過程中發生錯誤' });
+      setSearchResults({ success: false, error: '搜尋過程中發生錯誤', results: [] });
     } finally {
       setIsSearching(false);
     }
   };
 
-  const handleOpenLocation = async () => {
-    if (searchResult && searchResult.exists && searchResult.fullPath) {
-      try {
-        await window.electronAPI.openFileLocation(searchResult.fullPath);
-      } catch (error) {
-        console.error('開啟位置失敗:', error);
-        alert('無法開啟檔案位置');
-      }
+  const handleOpenLocation = async (filePath) => {
+    try {
+      await window.electronAPI.openFileLocation(filePath);
+    } catch (error) {
+      console.error('開啟位置失敗:', error);
+      alert('無法開啟檔案位置');
     }
   };
 
@@ -70,11 +64,11 @@ function App() {
         </div>
 
         <div className="form-group">
-          <label className="form-label">要搜尋的檔案或資料夾名稱</label>
+          <label className="form-label">要搜尋的檔案或資料夾名稱（支援模糊搜尋）</label>
           <input
             type="text"
             className="form-input"
-            placeholder="report.docx"
+            placeholder="例如：report、.docx、temp"
             value={searchTarget}
             onChange={(e) => setSearchTarget(e.target.value)}
           />
@@ -85,30 +79,57 @@ function App() {
           onClick={handleSearch}
           disabled={isSearching}
         >
-          <span>📄</span>
-          {isSearching ? '檢查中...' : '檢查檔案/資料夾是否存在'}
+          <span>🔍</span>
+          {isSearching ? '搜尋中...' : '模糊搜尋檔案/資料夾'}
         </button>
 
-        {searchResult && (
-          <div className={`result-section ${searchResult.exists ? 'result-found' : 'result-not-found'}`}>
-            {searchResult.exists ? (
-              <>
-                <div className="result-header">
-                  <span>✅</span>
-                  檔案存在
+        {searchResults && (
+          <div className="results-container">
+            {searchResults.success ? (
+              searchResults.results.length > 0 ? (
+                <>
+                  <div className="results-header">
+                    <span>✅</span>
+                    找到 {searchResults.totalFound} 個符合的項目
+                  </div>
+                  <div className="results-list">
+                    {searchResults.results.map((item, index) => (
+                      <div key={index} className="result-item">
+                        <div className="result-info">
+                          <div className="result-name">
+                            <span className="result-icon">
+                              {item.isDirectory ? '📁' : '📄'}
+                            </span>
+                            {item.name}
+                            <span className="result-type">
+                              {item.isDirectory ? '資料夾' : '檔案'}
+                            </span>
+                          </div>
+                          <div className="result-path">
+                            {item.fullPath}
+                          </div>
+                        </div>
+                        <button 
+                          className="open-button"
+                          onClick={() => handleOpenLocation(item.fullPath)}
+                        >
+                          <span>📂</span>
+                          開啟位置
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              ) : (
+                <div className="no-results">
+                  <span>❌</span>
+                  在 "{folderPath}" 中沒有找到包含 "{searchTarget}" 的檔案或資料夾
                 </div>
-                <div className="result-path">
-                  路徑: {searchResult.fullPath}
-                </div>
-                <button className="open-button" onClick={handleOpenLocation}>
-                  <span>📂</span>
-                  開啟位置
-                </button>
-              </>
+              )
             ) : (
-              <div className="result-header">
-                <span>❌</span>
-                檔案或資料夾 "{searchTarget}" 不存在於指定路徑中
+              <div className="error-message">
+                <span>⚠️</span>
+                搜尋錯誤: {searchResults.error}
               </div>
             )}
           </div>
@@ -118,9 +139,10 @@ function App() {
           <div className="usage-title">使用說明:</div>
           <ul className="usage-list">
             <li>輸入完整的資料夾路徑（例如: C:\Users\Documents）</li>
-            <li>輸入要搜尋的檔案或資料夾名稱</li>
-            <li>點擊檢查按鈕查看結果</li>
-            <li>如果檔案存在，可以點擊按鈕打開其位置</li>
+            <li>輸入要搜尋的關鍵字，支援模糊搜尋（例如: report、.docx、temp）</li>
+            <li>點擊搜尋按鈕查看所有符合的檔案和資料夾</li>
+            <li>每個結果都有獨立的「開啟位置」按鈕</li>
+            <li>搜尋結果會按照資料夾在前、檔案在後的順序排列</li>
           </ul>
         </div>
       </div>
